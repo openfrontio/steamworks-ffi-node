@@ -205,6 +205,9 @@ export class SteamWorkshopManager {
   /** Callback poller for async operations */
   private callbackPoller: SteamCallbackPoller;
   
+  /** Legal agreement flag from the last createItem/submitItemUpdate result */
+  private lastLegalAgreementRequired: boolean = false;
+  
   constructor(libraryLoader: SteamLibraryLoader, apiCore: SteamAPICore) {
     this.libraryLoader = libraryLoader;
     this.apiCore = apiCore;
@@ -855,6 +858,43 @@ export class SteamWorkshopManager {
   }
 
   /**
+   * Enable returning developer metadata for UGC query results
+   * 
+   * @param queryHandle - Query handle to configure
+   * @param returnMetadata - Whether to return metadata
+   * @returns True if successful
+   * 
+   * @remarks
+   * Call this BEFORE sendQueryUGCRequest. Without it, getQueryUGCMetadata
+   * returns an empty string for every result.
+   * 
+   * @example
+   * ```typescript
+   * const query = steam.workshop.createQueryAllUGCRequest(...);
+   * steam.workshop.setReturnMetadata(query, true);
+   * const result = await steam.workshop.sendQueryUGCRequest(query);
+   * const metadata = steam.workshop.getQueryUGCMetadata(query, 0);
+   * ```
+   */
+  setReturnMetadata(queryHandle: UGCQueryHandle, returnMetadata: boolean): boolean {
+    if (!this.apiCore.isInitialized()) {
+      return false;
+    }
+
+    const ugc = this.apiCore.getUGCInterface();
+    if (!ugc) {
+      return false;
+    }
+
+    try {
+      return this.libraryLoader.SteamAPI_ISteamUGC_SetReturnMetadata(ugc, queryHandle, returnMetadata);
+    } catch (error) {
+      SteamLogger.error('[Steamworks] Error setting return metadata:', error);
+      return false;
+    }
+  }
+
+  /**
    * Sends a UGC query to Steam and waits for results
    * 
    * @param queryHandle - Handle from createQueryUserUGCRequest or createQueryAllUGCRequest
@@ -1365,6 +1405,10 @@ export class SteamWorkshopManager {
    * @param index - Index of the result (0 to numResults-1)
    * @returns The metadata string, or null if failed
    * 
+   * @remarks
+   * Call setReturnMetadata(query, true) before sendQueryUGCRequest, otherwise
+   * Steam returns an empty string.
+   * 
    * @example
    * ```typescript
    * const metadata = steam.workshop.getQueryUGCMetadata(query, i);
@@ -1381,13 +1425,15 @@ export class SteamWorkshopManager {
     }
 
     try {
-      const metadataBuffer = Buffer.alloc(5000);
+      // +1 for the null terminator: metadata itself can be k_cchDeveloperMetadataMax bytes
+      const bufferSize = WorkshopConstants.MAX_DEVELOPER_METADATA + 1;
+      const metadataBuffer = Buffer.alloc(bufferSize);
       const success = this.libraryLoader.SteamAPI_ISteamUGC_GetQueryUGCMetadata(
         ugc,
         queryHandle,
         index,
         metadataBuffer,
-        5000
+        bufferSize
       );
 
       if (!success) {
@@ -1438,6 +1484,8 @@ export class SteamWorkshopManager {
    * ```
    */
   async createItem(consumerAppId: number, fileType: EWorkshopFileType): Promise<PublishedFileId | null> {
+    this.lastLegalAgreementRequired = false;
+
     if (!this.apiCore.isInitialized()) {
       SteamLogger.error('[Steamworks] Steam API not initialized');
       return null;
@@ -1466,6 +1514,8 @@ export class SteamWorkshopManager {
         600, // max retries (60 seconds total - item creation can be slow)
         100 // delay ms
       );
+
+      this.lastLegalAgreementRequired = !!result?.m_bUserNeedsToAcceptWorkshopLegalAgreement;
 
       if (result && result.m_eResult === 1) { // k_EResultOK = 1
         if (result.m_bUserNeedsToAcceptWorkshopLegalAgreement) {
@@ -1570,6 +1620,47 @@ export class SteamWorkshopManager {
       return this.libraryLoader.SteamAPI_ISteamUGC_SetItemDescription(ugc, updateHandle, description);
     } catch (error) {
       SteamLogger.error('[Steamworks] Error setting item description:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Sets the developer metadata of a Workshop item being updated
+   * 
+   * @param updateHandle - Handle from startItemUpdate
+   * @param metadata - Arbitrary metadata string (max 5000 bytes as UTF-8)
+   * @returns True if set successfully, false if invalid or longer than 5000 bytes
+   * 
+   * @remarks
+   * Metadata can be read back from queries without downloading the item's content.
+   * See setReturnMetadata and getQueryUGCMetadata.
+   * 
+   * @example
+   * ```typescript
+   * const updateHandle = steam.workshop.startItemUpdate(480, itemId);
+   * steam.workshop.setItemMetadata(updateHandle, JSON.stringify({ version: 2 }));
+   * ```
+   */
+  setItemMetadata(updateHandle: UGCUpdateHandle, metadata: string): boolean {
+    if (!this.apiCore.isInitialized()) {
+      return false;
+    }
+
+    const ugc = this.apiCore.getUGCInterface();
+    if (!ugc) {
+      return false;
+    }
+
+    const byteLength = Buffer.byteLength(metadata, 'utf8');
+    if (byteLength > WorkshopConstants.MAX_DEVELOPER_METADATA) {
+      SteamLogger.error(`[Steamworks] Item metadata is ${byteLength} bytes, max is ${WorkshopConstants.MAX_DEVELOPER_METADATA}`);
+      return false;
+    }
+
+    try {
+      return this.libraryLoader.SteamAPI_ISteamUGC_SetItemMetadata(ugc, updateHandle, metadata);
+    } catch (error) {
+      SteamLogger.error('[Steamworks] Error setting item metadata:', error);
       return false;
     }
   }
@@ -1895,6 +1986,8 @@ export class SteamWorkshopManager {
    * ```
    */
   async submitItemUpdate(updateHandle: UGCUpdateHandle, changeNote: string): Promise<boolean> {
+    this.lastLegalAgreementRequired = false;
+
     if (!this.apiCore.isInitialized()) {
       SteamLogger.error('[Steamworks] Steam API not initialized');
       return false;
@@ -1923,6 +2016,8 @@ export class SteamWorkshopManager {
         100 // delay ms
       );
 
+      this.lastLegalAgreementRequired = !!result?.m_bUserNeedsToAcceptWorkshopLegalAgreement;
+
       if (result && result.m_eResult === 1) { // k_EResultOK = 1
         if (result.m_bUserNeedsToAcceptWorkshopLegalAgreement) {
           SteamLogger.warn('[Steamworks] User needs to accept Workshop Legal Agreement');
@@ -1937,6 +2032,31 @@ export class SteamWorkshopManager {
       SteamLogger.error('[Steamworks] Error submitting item update:', error);
       return false;
     }
+  }
+
+  /**
+   * Whether the user must accept the Workshop Legal Agreement, as reported by
+   * the most recent createItem or submitItemUpdate call
+   * 
+   * @returns True if Steam set m_bUserNeedsToAcceptWorkshopLegalAgreement on that call's result
+   * 
+   * @remarks
+   * The call itself still succeeds, but the item stays hidden from everyone but
+   * its owner until the user accepts the agreement at
+   * https://steamcommunity.com/sharedfiles/workshoplegalagreement.
+   * Reset to false at the start of each createItem/submitItemUpdate call, so read it
+   * right after awaiting the call and don't run several of those calls concurrently.
+   * 
+   * @example
+   * ```typescript
+   * const success = await steam.workshop.submitItemUpdate(updateHandle, 'Initial release');
+   * if (success && steam.workshop.getLastLegalAgreementRequired()) {
+   *   console.log('Accept the Workshop Legal Agreement to make the item visible');
+   * }
+   * ```
+   */
+  getLastLegalAgreementRequired(): boolean {
+    return this.lastLegalAgreementRequired;
   }
 
   /**
