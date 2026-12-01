@@ -416,6 +416,7 @@ export class SteamLibraryLoader {
   public SteamAPI_ISteamUGC_GetQueryUGCMetadata!: KoffiFunction;
   public SteamAPI_ISteamUGC_GetQueryUGCChildren!: KoffiFunction;
   public SteamAPI_ISteamUGC_SetReturnPlaytimeStats!: KoffiFunction;
+  public SteamAPI_ISteamUGC_SetReturnMetadata!: KoffiFunction;
   public SteamAPI_ISteamUGC_ReleaseQueryUGCRequest!: KoffiFunction;
   
   // Subscription operations
@@ -435,6 +436,7 @@ export class SteamLibraryLoader {
   public SteamAPI_ISteamUGC_StartItemUpdate!: KoffiFunction;
   public SteamAPI_ISteamUGC_SetItemTitle!: KoffiFunction;
   public SteamAPI_ISteamUGC_SetItemDescription!: KoffiFunction;
+  public SteamAPI_ISteamUGC_SetItemMetadata!: KoffiFunction;
   public SteamAPI_ISteamUGC_SetItemVisibility!: KoffiFunction;
   public SteamAPI_ISteamUGC_SetItemTags!: KoffiFunction;
   public SteamAPI_ISteamUGC_SetItemContent!: KoffiFunction;
@@ -1195,6 +1197,7 @@ export class SteamLibraryLoader {
     this.SteamAPI_ISteamUGC_GetQueryUGCMetadata = lf('SteamAPI_ISteamUGC_GetQueryUGCMetadata', 'bool', ['void*', 'uint64', 'uint32', 'str', 'uint32']);
     this.SteamAPI_ISteamUGC_GetQueryUGCChildren = lf('SteamAPI_ISteamUGC_GetQueryUGCChildren', 'bool', ['void*', 'uint64', 'uint32', 'uint64*', 'uint32']);
     this.SteamAPI_ISteamUGC_SetReturnPlaytimeStats = lf('SteamAPI_ISteamUGC_SetReturnPlaytimeStats', 'bool', ['void*', 'uint64', 'uint32']);
+    this.SteamAPI_ISteamUGC_SetReturnMetadata = lf('SteamAPI_ISteamUGC_SetReturnMetadata', 'bool', ['void*', 'uint64', 'bool']);
     this.SteamAPI_ISteamUGC_ReleaseQueryUGCRequest = lf('SteamAPI_ISteamUGC_ReleaseQueryUGCRequest', 'bool', ['void*', 'uint64']);
     
     // Query options
@@ -1217,6 +1220,7 @@ export class SteamLibraryLoader {
     this.SteamAPI_ISteamUGC_StartItemUpdate = lf('SteamAPI_ISteamUGC_StartItemUpdate', 'uint64', ['void*', 'uint32', 'uint64']);
     this.SteamAPI_ISteamUGC_SetItemTitle = lf('SteamAPI_ISteamUGC_SetItemTitle', 'bool', ['void*', 'uint64', 'str']);
     this.SteamAPI_ISteamUGC_SetItemDescription = lf('SteamAPI_ISteamUGC_SetItemDescription', 'bool', ['void*', 'uint64', 'str']);
+    this.SteamAPI_ISteamUGC_SetItemMetadata = lf('SteamAPI_ISteamUGC_SetItemMetadata', 'bool', ['void*', 'uint64', 'str']);
     this.SteamAPI_ISteamUGC_SetItemVisibility = lf('SteamAPI_ISteamUGC_SetItemVisibility', 'bool', ['void*', 'uint64', 'int']);
     // SteamParamStringArray_t* is passed as a raw void* (manually built buffer)
     this.SteamAPI_ISteamUGC_SetItemTags = lf('SteamAPI_ISteamUGC_SetItemTags', 'bool', ['void*', 'uint64', 'void*', 'bool']);

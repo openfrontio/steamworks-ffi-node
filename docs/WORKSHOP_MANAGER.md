@@ -12,13 +12,13 @@ The `SteamWorkshopManager` provides comprehensive access to the Steam Workshop A
 |----------|-----------|-------------|
 | [Subscription Management](#subscription-management) | 4 | Subscribe, unsubscribe, and list Workshop items |
 | [Item State & Information](#item-state--information) | 4 | Get item state, installation info, and download progress |
-| [Query Operations](#query-operations) | 12 | Search and browse Workshop content |
-| [Item Creation & Update](#item-creation--update) | 12 | Create and update your own Workshop items |
+| [Query Operations](#query-operations) | 13 | Search and browse Workshop content |
+| [Item Creation & Update](#item-creation--update) | 14 | Create and update your own Workshop items |
 | [Voting & Favorites](#voting--favorites) | 4 | Vote on items and manage favorites |
 | [Item Deletion](#item-deletion) | 1 | Delete Workshop items you created |
 | [Content Descriptors](#content-descriptors) | 1 | Mature content labeling for Workshop items |
 
-**Total: 38 Functions**
+**Total: 41 Functions**
 
 ---
 
@@ -648,6 +648,41 @@ const result = await steam.workshop.sendQueryUGCRequest(query);
 
 ---
 
+### `setReturnMetadata(queryHandle, returnMetadata)`
+
+Enable returning developer metadata for UGC query results.
+
+**Steamworks SDK Functions:**
+- `SteamAPI_ISteamUGC_SetReturnMetadata()` - Enable metadata
+
+**Parameters:**
+- `queryHandle: UGCQueryHandle` - Query handle to configure
+- `returnMetadata: boolean` - Whether to return metadata
+
+**Returns:** `boolean` - `true` if successful
+
+**Example:**
+```typescript
+const query = steam.workshop.createQueryAllUGCRequest(
+  EUGCQuery.RankedByVote,
+  EUGCMatchingUGCType.Items,
+  480, 480, 1
+);
+
+// Ask Steam to include each item's metadata
+steam.workshop.setReturnMetadata(query, true);
+
+const result = await steam.workshop.sendQueryUGCRequest(query);
+
+// getQueryUGCMetadata() now returns the metadata set with setItemMetadata()
+```
+
+**Notes:**
+- Call this BEFORE `sendQueryUGCRequest()`
+- Without it, `getQueryUGCMetadata()` returns an empty string
+
+---
+
 ### `getQueryUGCResult(queryHandle, index)`
 
 Get a single result from a completed UGC query.
@@ -895,6 +930,7 @@ const query = steam.workshop.createQueryAllUGCRequest(
   480, 480, 1
 );
 
+steam.workshop.setReturnMetadata(query, true);
 const result = await steam.workshop.sendQueryUGCRequest(query);
 
 if (result) {
@@ -926,10 +962,11 @@ if (result) {
 ```
 
 **Notes:**
-- Returns null if no metadata or index out of range
-- Max size: 5000 characters
+- Requires `setReturnMetadata(query, true)` before sending the query, otherwise returns an empty string
+- Returns null if index out of range; an item without metadata returns an empty string
+- Max size: 5000 bytes
 - Can store JSON, XML, or any text format
-- Set via `SetItemMetadata()` during item update
+- Set via `setItemMetadata()` during item update
 - Useful for version info, compatibility data, mod settings
 
 ---
@@ -1083,7 +1120,7 @@ if (itemId) {
 
 **Notes:**
 - User must accept Workshop Legal Agreement first
-- Check console for legal agreement URL if creation fails
+- Check `getLastLegalAgreementRequired()` after the call; the URL is also logged
 - Item is created but has no content until updated
 - Waits up to 60 seconds for Steam server response
 
@@ -1175,6 +1212,31 @@ v1.0 - Initial release
 
 steam.workshop.setItemDescription(updateHandle, description);
 ```
+
+---
+
+### `setItemMetadata(updateHandle, metadata)`
+
+Set the developer metadata of a Workshop item being updated.
+
+**Steamworks SDK Functions:**
+- `SteamAPI_ISteamUGC_SetItemMetadata()` - Set metadata
+
+**Parameters:**
+- `updateHandle: UGCUpdateHandle` - Handle from `startItemUpdate()`
+- `metadata: string` - Arbitrary metadata (max 5000 bytes as UTF-8)
+
+**Returns:** `boolean` - `true` if set successfully, `false` if the handle is invalid or the metadata is longer than 5000 bytes
+
+**Example:**
+```typescript
+const updateHandle = steam.workshop.startItemUpdate(480, itemId);
+steam.workshop.setItemMetadata(updateHandle, JSON.stringify({ version: '2.0', gameVersion: '1.4' }));
+```
+
+**Notes:**
+- Read it back from queries with `setReturnMetadata()` and `getQueryUGCMetadata()`, without downloading the item
+- The limit is `k_cchDeveloperMetadataMax` (5000 in Steamworks SDK 1.64)
 
 ---
 
@@ -1432,6 +1494,33 @@ if (success) {
 - Use `getItemUpdateProgress()` to track upload
 - Change note is visible to subscribers
 - Large files may take time to upload
+- Use `getLastLegalAgreementRequired()` to check whether the user must accept the Workshop Legal Agreement
+
+---
+
+### `getLastLegalAgreementRequired()`
+
+Whether the user must accept the Workshop Legal Agreement, as reported by the most recent `createItem()` or `submitItemUpdate()` call.
+
+**Steamworks SDK Functions:**
+- None (reads `m_bUserNeedsToAcceptWorkshopLegalAgreement` from the last `CreateItemResult_t` / `SubmitItemUpdateResult_t`)
+
+**Returns:** `boolean` - `true` if Steam flagged that the user must accept the agreement
+
+**Example:**
+```typescript
+const success = await steam.workshop.submitItemUpdate(updateHandle, 'Initial release');
+
+if (success && steam.workshop.getLastLegalAgreementRequired()) {
+  console.log('Accept the agreement to make the item visible:');
+  console.log('https://steamcommunity.com/sharedfiles/workshoplegalagreement');
+}
+```
+
+**Notes:**
+- The call itself still succeeds; the item stays hidden from everyone but its owner until the user accepts
+- Reset to `false` at the start of each `createItem()` / `submitItemUpdate()` call
+- Read it right after awaiting the call, and don't run several of those calls concurrently
 
 ---
 
@@ -2271,17 +2360,17 @@ steam.workshop.setItemVisibility(
 
 ### Issue: "User needs to accept Workshop Legal Agreement"
 
-**Problem:** `createItem()` fails with legal agreement message
+**Problem:** `createItem()` or `submitItemUpdate()` logs a legal agreement message
 
 **Solution:**
 1. Visit the URL shown in the console
 2. Accept the Workshop Legal Agreement
-3. Try creating the item again
+3. The item becomes visible once accepted
 
 ```typescript
 const itemId = await steam.workshop.createItem(480, EWorkshopFileType.Community);
-if (!itemId) {
-  console.log('Check console for Workshop Legal Agreement URL');
+if (itemId && steam.workshop.getLastLegalAgreementRequired()) {
+  console.log('Accept the agreement: https://steamcommunity.com/sharedfiles/workshoplegalagreement');
 }
 ```
 
