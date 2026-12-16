@@ -39,6 +39,16 @@ export const FnCallbackRunResultPtr = koffi.pointer(FnCallbackRunResult);
 export const FnGetCallbackSizeBytes = koffi.proto('int FnGetCallbackSizeBytes(void *self)');
 export const FnGetCallbackSizeBytesPtr = koffi.pointer(FnGetCallbackSizeBytes);
 
+// SteamParamStringArray_t (isteamremotestorage.h):
+//   struct SteamParamStringArray_t { const char** m_ppStrings; int32 m_nNumStrings; }
+// Passed to SetItemTags as a typed pointer so Koffi builds the string array in
+// its call memory, which lives until the call returns. Encoding it ahead of the
+// call with koffi.encode leaves m_ppStrings pointing at freed memory.
+export const SteamParamStringArray_t = koffi.struct('SteamParamStringArray_t', {
+  m_ppStrings: koffi.pointer('const char *'),
+  m_nNumStrings: 'int32'
+});
+
 // InputDigitalActionData_t: 2 booleans (bState, bActive) = 2 bytes
 // Returned by value in registers on all platforms — must use struct return type
 // (not void + output buffer) so SysV x86_64 ABI reads the result from RAX/RDX
@@ -1222,8 +1232,7 @@ export class SteamLibraryLoader {
     this.SteamAPI_ISteamUGC_SetItemDescription = lf('SteamAPI_ISteamUGC_SetItemDescription', 'bool', ['void*', 'uint64', 'str']);
     this.SteamAPI_ISteamUGC_SetItemMetadata = lf('SteamAPI_ISteamUGC_SetItemMetadata', 'bool', ['void*', 'uint64', 'str']);
     this.SteamAPI_ISteamUGC_SetItemVisibility = lf('SteamAPI_ISteamUGC_SetItemVisibility', 'bool', ['void*', 'uint64', 'int']);
-    // SteamParamStringArray_t* is passed as a raw void* (manually built buffer)
-    this.SteamAPI_ISteamUGC_SetItemTags = lf('SteamAPI_ISteamUGC_SetItemTags', 'bool', ['void*', 'uint64', 'void*', 'bool']);
+    this.SteamAPI_ISteamUGC_SetItemTags = lf('SteamAPI_ISteamUGC_SetItemTags', 'bool', ['void*', 'uint64', koffi.pointer(SteamParamStringArray_t), 'bool']);
     this.SteamAPI_ISteamUGC_SetItemContent = lf('SteamAPI_ISteamUGC_SetItemContent', 'bool', ['void*', 'uint64', 'str']);
     this.SteamAPI_ISteamUGC_SetItemPreview = lf('SteamAPI_ISteamUGC_SetItemPreview', 'bool', ['void*', 'uint64', 'str']);
     this.SteamAPI_ISteamUGC_AddContentDescriptor = lf('SteamAPI_ISteamUGC_AddContentDescriptor', 'bool', ['void*', 'uint64', 'int']);
